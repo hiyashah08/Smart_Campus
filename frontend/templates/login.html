@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}Login{% endblock %}
+
+{% block content %}
+
+<div class="container d-flex justify-content-center align-items-center" style="min-height: 80vh;">
+    <div class="card p-5 col-md-5 col-lg-4" style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.05);">
+        <h3 class="text-center mb-4" style="font-weight: 700; color: #fff;">Welcome Back</h3>
+        
+        <p class="text-center text-muted mb-4" style="font-size: 0.9rem;">Sign in to access your dashboard</p>
+
+        <!-- Error Message -->
+        <div id="error" class="text-danger mb-3 text-center" style="font-size: 0.9rem;"></div>
+
+        <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase;">Username</label>
+        <input type="text" id="username" class="form-control mb-3 py-2" placeholder="Enter your username">
+        
+        <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase;">Password</label>
+        <input type="password" id="password" class="form-control mb-4 py-2" placeholder="Enter your password">
+
+        <button class="btn btn-primary w-100 py-2" onclick="login()" style="font-size: 1.1rem; letter-spacing: 0.5px;">Sign In</button>
+    </div>
+</div>
+
+<script>
+function login() {
+
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    const errorDiv = document.getElementById('error');
+
+    // 🛑 Validation
+    if (!username || !password) {
+        errorDiv.innerText = "Please enter username and password";
+        return;
+    }
+
+    fetch('/api/accounts/login/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            username: username,
+            password: password
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+
+        // ❌ If login fails
+        if (data.detail || data.non_field_errors) {
+            errorDiv.innerText = "Invalid username or password";
+            return;
+        }
+
+        // ✅ Success
+        localStorage.setItem("token", data.access);
+        localStorage.setItem("role", data.role);
+        window.location.href = "/dashboard/";
+    })
+    .catch(() => {
+        errorDiv.innerText = "Server error. Try again.";
+    });
+}
+</script>
+
+{% endblock %}

@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+
+<h2 class="mb-4" style="font-weight: 700;">Dashboard</h2>
+
+<!-- Admin Dashboard -->
+<div id="admin-dashboard" style="display: none;">
+<div class="row">
+
+    <!-- Total Classrooms -->
+    <div class="col-md-4 mb-3">
+        <div class="card p-4" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(30, 41, 59, 0.8) 100%);">
+            <h6 class="text-uppercase text-muted" style="letter-spacing: 1px; font-size: 0.85rem; color: #cbd5e1 !important;">Total Classrooms</h6>
+            <h2 id="roomsCount" style="font-size: 2.5rem; font-weight: 700; color: #818cf8;">Loading...</h2>
+        </div>
+    </div>
+
+    <!-- Available Right Now -->
+    <div class="col-md-4 mb-3">
+        <div class="card p-4" style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(30, 41, 59, 0.8) 100%); border-color: rgba(56, 189, 248, 0.3);">
+            <h6 class="text-uppercase text-muted" style="letter-spacing: 1px; font-size: 0.85rem; color: #cbd5e1 !important;">Available Right Now</h6>
+            <h2 id="availableCount" style="font-size: 2.5rem; font-weight: 700; color: #38bdf8;">Loading...</h2>
+        </div>
+    </div>
+
+    <!-- Currently Occupied -->
+    <div class="col-md-4 mb-3">
+        <div class="card p-4" style="background: linear-gradient(135deg, rgba(251, 146, 60, 0.2) 0%, rgba(30, 41, 59, 0.8) 100%); border-color: rgba(251, 146, 60, 0.3);">
+            <h6 class="text-uppercase text-muted" style="letter-spacing: 1px; font-size: 0.85rem; color: #cbd5e1 !important;">Currently Occupied</h6>
+            <h2 id="occupiedCount" style="font-size: 2.5rem; font-weight: 700; color: #fb923c;">Loading...</h2>
+        </div>
+    </div>
+
+    <!-- Total Bookings -->
+    <div class="col-md-6 mb-3">
+        <div class="card p-4" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(30, 41, 59, 0.8) 100%);">
+            <h6 class="text-uppercase text-muted" style="letter-spacing: 1px; font-size: 0.85rem; color: #cbd5e1 !important;">Total Bookings (All Time)</h6>
+            <h2 id="bookingCount" style="font-size: 2.5rem; font-weight: 700; color: #34d399;">Loading...</h2>
+        </div>
+    </div>
+
+    <!-- Failed Bookings -->
+    <div class="col-md-6 mb-3">
+        <div class="card p-4" style="background: linear-gradient(135deg, rgba(244, 63, 94, 0.2) 0%, rgba(30, 41, 59, 0.8) 100%);">
+            <h6 class="text-uppercase text-muted" style="letter-spacing: 1px; font-size: 0.85rem; color: #cbd5e1 !important;">Failed Bookings (Collisions)</h6>
+            <h2 id="failedCount" style="font-size: 2.5rem; font-weight: 700; color: #fb7185;">Loading...</h2>
+        </div>
+    </div>
+
+</div>
+
+<!-- Chart Section -->
+<!-- Chart Section -->
+<div class="card mt-5 p-4">
+    <h5 class="mb-4" style="font-weight: 600;">Booking Analytics</h5>
+    <canvas id="chart"></canvas>
+</div>
+
+</div> <!-- End Admin Dashboard -->
+
+<!-- User Dashboard -->
+<!-- User Dashboard -->
+<div id="user-dashboard" style="display: none;" class="mt-4">
+    <div class="card p-4" style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.05);">
+        <h5 style="color: #fff; font-weight: 600; margin-bottom: 20px;">Currently Available Classrooms</h5>
+        <div class="row" id="student-room-list">
+            <div class="col-12 text-muted">Loading available classrooms...</div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+const token = localStorage.getItem('token');
+if (!token) {
+    window.location.href = '/login/';
+}
+
+let chartInstance = null;
+
+function fetchDashboardData() {
+    const headers = {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+    };
+
+    Promise.all([
+        fetch('/api/rooms/', { headers }).then(res => res.ok ? res.json() : []),
+        fetch('/api/bookings/', { headers }).then(res => res.ok ? res.json() : []),
+        fetch('/api/failed-bookings/', { headers }).then(res => res.ok ? res.json() : [])
+    ]).then(([roomsData, bookingsData, failedData]) => {
+        
+        document.getElementById('roomsCount').innerText = roomsData.length || 0;
+        
+        const bookingCount = bookingsData.length || 0;
+        document.getElementById('bookingCount').innerText = bookingCount;
+        
+        const failedCount = failedData.length || 0;
+        document.getElementById('failedCount').innerText = failedCount;
+
+        // Calculate available vs occupied right now
+        const now = new Date();
+        const todayDateStr = now.toISOString().split('T')[0];
+        const currentTimeStr = now.toTimeString().substring(0, 8); // HH:MM:SS
+
+        let occupiedCount = 0;
+        bookingsData.forEach(booking => {
+            if (booking.date === todayDateStr) {
+                // booking.start_time and end_time are usually HH:MM:SS from API
+                if (booking.start_time <= currentTimeStr && booking.end_time >= currentTimeStr) {
+                    occupiedCount++;
+                }
+            }
+        });
+
+        const availableCount = Math.max(0, roomsData.length - occupiedCount);
+        document.getElementById('availableCount').innerText = availableCount;
+        document.getElementById('occupiedCount').innerText = occupiedCount;
+
+        updateChart(bookingCount, failedCount);
+    }).catch(err => console.error("Error fetching dashboard data", err));
+}
+
+function fetchStudentRooms() {
+    fetch('/api/rooms/', { headers: { 'Authorization': `Bearer ${token}` } })
+    .then(res => res.ok ? res.json() : [])
+    .then(roomsData => {
+        const studentList = document.getElementById('student-room-list');
+        if (!studentList) return;
+        
+        studentList.innerHTML = '';
+        const availableRooms = roomsData.filter(r => r.is_available !== false);
+        
+        if (availableRooms.length === 0) {
+            studentList.innerHTML = '<div class="col-12 text-muted">No classrooms are currently available.</div>';
+        } else {
+            availableRooms.forEach(room => {
+                studentList.innerHTML += `
+                    <div class="col-md-3 mb-3">
+                        <div class="card p-3 text-center" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3);">
+                            <h5 style="color: #34d399; margin: 0; font-weight: 600;">${room.name}</h5>
+                            <small class="text-muted mt-1">Capacity: ${room.capacity}</small>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+    }).catch(err => console.error("Error fetching student rooms", err));
+}
+
+function updateChart(bookingCount, failedCount) {
+    const ctx = document.getElementById('chart').getContext('2d');
+    
+    if (chartInstance) {
+        chartInstance.data.datasets[0].data = [bookingCount, failedCount];
+        chartInstance.update();
+    } else {
+        chartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: ['Successful Bookings', 'Failed Bookings'],
+                datasets: [{
+                    label: 'Bookings Analytics',
+                    data: [bookingCount, failedCount],
+                    backgroundColor: ['rgba(54, 162, 235, 0.6)', 'rgba(255, 99, 132, 0.6)']
+                }]
+            },
+            options: {
+                scales: {
+                    y: { beginAtZero: true }
+                }
+            }
+        });
+    }
+}
+
+const role = localStorage.getItem('role');
+if (role === 'admin') {
+    document.getElementById('admin-dashboard').style.display = 'block';
+    fetchDashboardData();
+    setInterval(fetchDashboardData, 5000);
+} else {
+    document.getElementById('user-dashboard').style.display = 'block';
+    fetchStudentRooms();
+    setInterval(fetchStudentRooms, 5000); // Keep student list updated too
+}
+</script>
+
+{% endblock %}

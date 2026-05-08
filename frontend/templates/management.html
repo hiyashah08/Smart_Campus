@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}Classroom Management{% endblock %}
+
+{% block content %}
+
+<h2 class="mb-4" style="font-weight: 700;">Classroom Management</h2>
+
+<!-- Add Classroom Form -->
+<div class="card p-4 mb-4">
+    <h5 class="mb-3" style="font-weight: 600;">Add New Classroom</h5>
+    <div class="row gx-2">
+        <div class="col-md-4 mb-2">
+            <input type="text" id="newRoomName" class="form-control" placeholder="Room Name (e.g., C301)">
+        </div>
+        <div class="col-md-3 mb-2">
+            <input type="number" id="newRoomCap" class="form-control" placeholder="Capacity (e.g., 50)">
+        </div>
+        <div class="col-md-3 mb-2">
+            <input type="text" id="newRoomType" class="form-control" placeholder="Type (e.g., Lecture Hall)">
+        </div>
+        <div class="col-md-2 mb-2">
+            <button class="btn btn-primary w-100 h-100" onclick="addClassroom()">Add Room</button>
+        </div>
+    </div>
+    <div id="addError" class="text-danger mt-2" style="font-size: 0.9rem; display: none;"></div>
+</div>
+
+<div class="card p-4">
+    <table class="table table-borderless table-hover" style="background: transparent; color: #f8fafc; border-collapse: separate; border-spacing: 0 8px;">
+        <thead style="background: rgba(255,255,255,0.05); color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px;">
+            <tr>
+                <th style="border-radius: 8px 0 0 8px; padding: 12px 15px;">Classroom</th>
+                <th style="padding: 12px 15px;">Capacity</th>
+                <th style="padding: 12px 15px;">Status</th>
+                <th style="border-radius: 0 8px 8px 0; padding: 12px 15px;">Action</th>
+            </tr>
+        </thead>
+        <tbody id="admin-room-list" style="font-size: 0.95rem;">
+            <tr><td colspan="4" class="text-muted">Loading...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<script>
+const token = localStorage.getItem('token');
+const role = localStorage.getItem('role');
+
+if (!token || role !== 'admin') {
+    window.location.href = '/dashboard/';
+}
+
+function fetchRooms() {
+    fetch('/api/rooms/', { headers: { 'Authorization': `Bearer ${token}` } })
+    .then(res => res.ok ? res.json() : [])
+    .then(roomsData => {
+        
+        const adminList = document.getElementById('admin-room-list');
+        adminList.innerHTML = '';
+        
+        roomsData.forEach(room => {
+            const isAvail = room.is_available !== false;
+            const hasBookings = room.has_active_or_future_bookings;
+            const label = room.status_label;
+            
+            let statusBadge = '';
+            let actionBtn = '';
+            
+            if (!isAvail) {
+                statusBadge = '<span class="badge bg-danger">Maintenance</span>';
+                actionBtn = `<button class="btn btn-sm btn-outline-success" onclick="toggleRoomStatus(${room.id}, true)">Enable</button>`;
+            } else if (label === 'Occupied Now') {
+                statusBadge = '<span class="badge bg-warning text-dark" style="background-color: #fbbf24 !important;">Occupied Now</span>';
+                actionBtn = `<button class="btn btn-sm btn-secondary" disabled title="Cannot disable: Room is currently occupied">Locked</button>`;
+            } else if (label === 'Booked (Future)') {
+                statusBadge = '<span class="badge bg-info text-dark" style="background-color: #38bdf8 !important;">Booked (Future)</span>';
+                actionBtn = `<button class="btn btn-sm btn-outline-danger" onclick="toggleRoomStatus(${room.id}, false)">Disable</button>`;
+            } else {
+                statusBadge = '<span class="badge bg-success">Available</span>';
+                actionBtn = `<button class="btn btn-sm btn-outline-danger" onclick="toggleRoomStatus(${room.id}, false)">Disable</button>`;
+            }
+            
+            adminList.innerHTML += `
+                <tr style="background: rgba(255,255,255,0.02); transition: all 0.2s;">
+                    <td style="padding: 15px; border-radius: 8px 0 0 8px;">${room.name}</td>
+                    <td style="padding: 15px;">${room.capacity}</td>
+                    <td style="padding: 15px;">${statusBadge}</td>
+                    <td style="padding: 15px; border-radius: 0 8px 8px 0;">${actionBtn}</td>
+                </tr>
+            `;
+        });
+    })
+    .catch(err => console.error("Error fetching rooms", err));
+}
+
+function addClassroom() {
+    const name = document.getElementById('newRoomName').value;
+    const capacity = document.getElementById('newRoomCap').value;
+    const roomType = document.getElementById('newRoomType').value;
+    const errDiv = document.getElementById('addError');
+
+    if (!name || !capacity || !roomType) {
+        errDiv.innerText = "Please fill out all fields.";
+        errDiv.style.display = 'block';
+        return;
+    }
+    
+    errDiv.style.display = 'none';
+
+    fetch('/api/rooms/', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ name: name, capacity: parseInt(capacity), room_type: roomType, is_available: true })
+    }).then(res => {
+        if (res.ok) {
+            document.getElementById('newRoomName').value = '';
+            document.getElementById('newRoomCap').value = '';
+            document.getElementById('newRoomType').value = '';
+            fetchRooms();
+        } else {
+            res.json().then(data => {
+                errDiv.innerText = "Error: " + JSON.stringify(data);
+                errDiv.style.display = 'block';
+            });
+        }
+    }).catch(err => console.error("Error adding room", err));
+}
+
+function toggleRoomStatus(id, newStatus) {
+    fetch(`/api/rooms/${id}/`, {
+        method: 'PATCH',
+        headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ is_available: newStatus })
+    }).then(res => {
+        if (!res.ok) {
+            res.json().then(data => alert("Error: " + (data.error || "Could not update room status.")));
+        } else {
+            fetchRooms();
+        }
+    }).catch(err => console.error("Error updating room status", err));
+}
+
+// Initial fetch
+fetchRooms();
+</script>
+
+{% endblock %}

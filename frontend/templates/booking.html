@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+
+{% block title %}Book Classroom{% endblock %}
+
+{% block content %}
+<!-- FullCalendar JS -->
+<script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js'></script>
+<style>
+    /* Dark theme overrides for FullCalendar */
+    .fc-theme-standard td, .fc-theme-standard th { border-color: rgba(255,255,255,0.1); }
+    .fc-timegrid-slot-label-cushion { color: #94a3b8; }
+    .fc-col-header-cell-cushion { color: #f8fafc; text-decoration: none; }
+    .fc .fc-toolbar-title { font-size: 1.2rem; font-weight: 600; color: #f8fafc; }
+    .fc .fc-button-primary { background-color: #4f46e5; border-color: #4f46e5; }
+    .fc .fc-button-primary:hover { background-color: #4338ca; border-color: #4338ca; }
+    .fc .fc-button-primary:not(:disabled).fc-button-active, .fc .fc-button-primary:not(:disabled):active { background-color: #3730a3; border-color: #3730a3; }
+    .fc-highlight { background: rgba(99, 102, 241, 0.3) !important; }
+    .fc-v-event { border-color: transparent; }
+</style>
+
+<h2 class="mb-4" style="font-weight: 700;">Book a Classroom</h2>
+
+<div class="row">
+    <!-- Form Column -->
+    <div class="col-md-4">
+        <div class="card p-4" style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.05);">
+
+            <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; color: #cbd5e1 !important;">Classroom</label>
+            <select class="form-control mb-3" id="room">
+                <option value="">Select a classroom...</option>
+            </select>
+
+            <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; color: #cbd5e1 !important;">Date</label>
+            <input class="form-control mb-3" id="date" type="date">
+
+            <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; color: #cbd5e1 !important;">Start Time</label>
+            <input class="form-control mb-3" id="start" type="time">
+
+            <label class="mb-1 text-muted" style="font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; color: #cbd5e1 !important;">End Time</label>
+            <input class="form-control mb-4" id="end" type="time">
+
+            <button class="btn btn-primary w-100 py-2" onclick="bookRoom()" style="font-size: 1.1rem; letter-spacing: 0.5px;">Book Classroom</button>
+
+            <!-- Message Area -->
+            <div id="message" class="mt-3"></div>
+
+        </div>
+    </div>
+
+    <!-- Calendar Column -->
+    <div class="col-md-8">
+        <div class="card p-4" style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.05); min-height: 500px;">
+            <div id="calendar-placeholder" class="text-muted text-center mt-5 pt-5">
+                <i class="bi bi-calendar3" style="font-size: 3rem; color: rgba(255,255,255,0.1);"></i>
+                <h5 class="mt-3">Select a classroom to view its schedule</h5>
+            </div>
+            <div id="calendar" style="display: none;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+let calendar;
+
+document.addEventListener("DOMContentLoaded", function() {
+    const token = localStorage.getItem('token');
+    if (!token) {
+        window.location.href = '/login/';
+        return;
+    }
+
+    // Initialize FullCalendar
+    const calendarEl = document.getElementById('calendar');
+    calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: 'timeGridWeek',
+        headerToolbar: {
+            left: 'prev,next today',
+            center: 'title',
+            right: 'timeGridWeek,timeGridDay'
+        },
+        slotMinTime: '08:00:00',
+        slotMaxTime: '20:00:00',
+        allDaySlot: false,
+        selectable: true,
+        selectMirror: true,
+        unselectAuto: false,
+        select: function(info) {
+            // Auto-fill the booking form based on calendar selection
+            const dateStr = info.startStr.split('T')[0];
+            const startStr = info.startStr.split('T')[1].substring(0, 5);
+            const endStr = info.endStr.split('T')[1].substring(0, 5);
+            
+            document.getElementById('date').value = dateStr;
+            document.getElementById('start').value = startStr;
+            document.getElementById('end').value = endStr;
+            
+            // Clear message
+            document.getElementById('message').innerHTML = '';
+        },
+        events: []
+    });
+    calendar.render();
+
+    // Listen for classroom selection
+    document.getElementById('room').addEventListener('change', function(e) {
+        const roomId = e.target.value;
+        if (!roomId) {
+            document.getElementById('calendar').style.display = 'none';
+            document.getElementById('calendar-placeholder').style.display = 'block';
+            return;
+        }
+        
+        document.getElementById('calendar-placeholder').style.display = 'none';
+        document.getElementById('calendar').style.display = 'block';
+        calendar.updateSize();
+        
+        fetchAndRenderCalendar(roomId);
+    });
+
+    // Fetch and populate classrooms
+    fetch('/api/rooms/', {
+        headers: { 'Authorization': `Bearer ${token}` }
+    })
+    .then(res => res.json())
+    .then(data => {
+        const roomSelect = document.getElementById('room');
+        data.filter(r => r.is_available !== false).forEach(room => {
+            roomSelect.innerHTML += `<option value="${room.id}">${room.name} (Capacity: ${room.capacity})</option>`;
+        });
+    })
+    .catch(err => console.error("Error loading rooms", err));
+});
+
+function fetchAndRenderCalendar(roomId) {
+    const token = localStorage.getItem('token');
+    fetch(`/api/bookings/?room=${roomId}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    })
+    .then(res => res.json())
+    .then(bookings => {
+        calendar.removeAllEvents();
+        const events = bookings.map(b => {
+            return {
+                title: 'Booked',
+                start: `${b.date}T${b.start_time}`,
+                end: `${b.date}T${b.end_time}`,
+                color: '#ef4444', // Red for booked
+                display: 'block'
+            };
+        });
+        calendar.addEventSource(events);
+    })
+    .catch(err => console.error("Error fetching bookings for calendar", err));
+}
+
+function bookRoom() {
+    const room = document.getElementById('room').value;
+    const date = document.getElementById('date').value;
+    const start = document.getElementById('start').value;
+    const end = document.getElementById('end').value;
+    const messageDiv = document.getElementById('message');
+
+    if (!room || !date || !start || !end) {
+        messageDiv.innerHTML = `<div class="alert alert-warning">Please fill all fields</div>`;
+        return;
+    }
+
+    messageDiv.innerHTML = `<div class="alert alert-info">Processing...</div>`;
+
+    const token = localStorage.getItem('token');
+    
+    fetch('/api/bookings/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+            room: room,
+            date: date,
+            start_time: start,
+            end_time: end
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.error || data.end_time || data.detail) {
+            let errorText = data.error || (data.end_time ? data.end_time[0] : "Invalid request");
+            messageDiv.innerHTML = `<div class="alert alert-danger">${errorText}</div>`;
+        } else {
+            messageDiv.innerHTML = `
+                <div class="alert alert-success" style="background: rgba(16, 185, 129, 0.1); color: #34d399; border-color: rgba(16, 185, 129, 0.2);">
+                    Classroom booked successfully!
+                </div>
+            `;
+            // Refresh calendar to show the new booking
+            fetchAndRenderCalendar(room);
+        }
+    })
+    .catch(err => {
+        messageDiv.innerHTML = `<div class="alert alert-danger">Something went wrong</div>`;
+    });
+}
+</script>
+
+{% endblock %}
